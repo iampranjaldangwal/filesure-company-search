@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Company Search — Find any Indian company</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:#f6f7f9; color:#17202a; }
+  header { background:#192839; color:#fff; padding:28px 16px 22px; }
+  .wrap { max-width:760px; margin:0 auto; padding:0 16px; }
+  h1 { margin:0 0 6px; font-size:26px; }
+  header p { margin:0; color:#c7d2de; font-size:14px; line-height:1.5; }
+  main { padding:18px 0 40px; }
+  #q { width:100%; padding:14px 16px; font-size:17px; border:2px solid #192839; border-radius:12px; outline:none; background:#fff; }
+  #q:focus { border-color:#a860b9; }
+  #meta { margin:12px 2px; font-size:13px; color:#5b6b7a; min-height:18px; }
+  .card { background:#fff; border:1px solid #e3e8ee; border-radius:12px; padding:14px 16px; margin:0 0 10px; cursor:pointer; width:100%; text-align:left; font:inherit; }
+  .card:hover, .card:focus { border-color:#a860b9; }
+  .name { font-weight:650; font-size:16px; overflow-wrap:anywhere; }
+  .sub { font-size:13px; color:#5b6b7a; margin-top:4px; overflow-wrap:anywhere; }
+  .badge { display:inline-block; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; margin-left:8px; vertical-align:middle; }
+  .active { background:#e2f4e5; color:#176b2c; }
+  .inactive { background:#fde8e8; color:#9b2226; }
+  .unknown { background:#eceff3; color:#5b6b7a; }
+  #detail { background:#fff; border:2px solid #a860b9; border-radius:14px; padding:18px; margin:16px 0; display:none; }
+  #detail h2 { margin:0 0 12px; font-size:20px; overflow-wrap:anywhere; }
+  dl { margin:0; display:grid; grid-template-columns:150px 1fr; gap:8px 14px; font-size:14px; }
+  dt { color:#5b6b7a; font-weight:600; }
+  dd { margin:0; overflow-wrap:anywhere; }
+  @media (max-width:520px){ dl{grid-template-columns:1fr; gap:2px 0;} dd{margin-bottom:8px;} }
+  .empty { background:#fff; border:1px dashed #c3cedb; border-radius:12px; padding:20px 16px; text-align:center; color:#5b6b7a; }
+  footer { font-size:12px; color:#7a8794; padding:0 0 28px; line-height:1.6; }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>Company Search</h1>
+  <p>Check an Indian company before you do business with it. Start typing a company name — results appear as you type.</p>
+</div></header>
+<main><div class="wrap">
+  <input id="q" type="search" placeholder="Try: Mahindra, Tata, Infosys, Reliance…" autocomplete="off" aria-label="Search company name">
+  <div id="meta">Loading company data…</div>
+  <section id="detail" aria-live="polite"></section>
+  <div id="results"></div>
+</div></main>
+<footer><div class="wrap">
+  Data: Ministry of Corporate Affairs company master data (via data.gov.in, Government Open Data Licence – India), snapshot Oct 2026.
+  Directors are not included in this free dataset, so they are shown as “Not available in source data” rather than guessed.
+  Always confirm critical details against the exact CIN before a transaction.
+</div></footer>
+<script>
+let COMPANIES = [];   // [name, cin, status, incorporated, address]
+let INDEX = [];       // normalised names, same order
+const q = document.getElementById('q');
+const meta = document.getElementById('meta');
+const results = document.getElementById('results');
+const detail = document.getElementById('detail');
+
+// Normalise so "Mahindra & Mahindra", "Mahindra and Mahindra" and
+// "MahindraandMahindra" all match each other.
+function norm(s) {
+  return (s || '').toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(private|pvt|limited|ltd|llp|company|co)\b/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+function squash(s) { return norm(s).replace(/ /g, ''); }
+
+fetch('data.json')
+  .then(r => r.json())
+  .then(data => {
+    COMPANIES = data;
+    INDEX = COMPANIES.map(c => norm(c[0]));
+    meta.textContent = 'Search ' + COMPANIES.length.toLocaleString('en-IN') + ' real Indian companies.';
+    q.focus();
+  })
+  .catch(() => { meta.textContent = 'Could not load company data. Please refresh.'; });
+
+function badge(status) {
+  const s = (status || '').toLowerCase();
+  if (s.includes('active')) return '<span class="badge active">Active</span>';
+  if (!s) return '<span class="badge unknown">Status unknown</span>';
+  return '<span class="badge inactive">' + escapeHtml(status) + '</span>';
+}
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function search(raw) {
+  const needle = norm(raw);
+  detail.style.display = 'none';
+  if (needle.length < 2) {
+    results.innerHTML = '';
+    meta.textContent = COMPANIES.length
+      ? 'Type at least 2 characters to search ' + COMPANIES.length.toLocaleString('en-IN') + ' companies.'
+      : meta.textContent;
+    return;
+  }
+  const squashed = needle.replace(/ /g, '');
+  const words = needle.split(' ');
+  const scored = [];
+  for (let i = 0; i < INDEX.length; i++) {
+    const name = INDEX[i];
+    let score = -1;
+    if (name === needle) score = 0;
+    else if (name.startsWith(needle)) score = 1;
+    else if (name.includes(' ' + needle)) score = 2;
+    else if (words.every(w => name.includes(w))) score = 3;
+    else if (name.replace(/ /g, '').includes(squashed)) score = 4;
+    if (score >= 0) scored.push([score, name.length, i]);
+  }
+  scored.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+
+  if (!scored.length) {
+    meta.textContent = '';
+    results.innerHTML = '<div class="empty">No companies match “' + escapeHtml(raw) +
+      '”. Check the spelling, or try a shorter part of the name.</div>';
+    return;
+  }
+  const shown = scored.slice(0, 25);
+  meta.textContent = scored.length.toLocaleString('en-IN') + ' match' +
+    (scored.length === 1 ? '' : 'es') +
+    (scored.length > shown.length ? ' — showing first ' + shown.length : '');
+  results.innerHTML = shown.map(([, , i]) => {
+    const c = COMPANIES[i];
+    return '<button class="card" data-i="' + i + '">' +
+      '<div class="name">' + escapeHtml(c[0]) + badge(c[2]) + '</div>' +
+      '<div class="sub">CIN: ' + escapeHtml(c[1] || 'Not available') +
+      (c[3] ? ' · Incorporated: ' + escapeHtml(c[3]) : '') + '</div></button>';
+  }).join('');
+}
+
+results.addEventListener('click', e => {
+  const btn = e.target.closest('[data-i]');
+  if (!btn) return;
+  const c = COMPANIES[Number(btn.dataset.i)];
+  detail.innerHTML = '<h2>' + escapeHtml(c[0]) + badge(c[2]) + '</h2><dl>' +
+    '<dt>CIN</dt><dd>' + escapeHtml(c[1] || 'Not available in source data') + '</dd>' +
+    '<dt>Status</dt><dd>' + escapeHtml(c[2] || 'Not available in source data') + '</dd>' +
+    '<dt>Incorporated</dt><dd>' + escapeHtml(c[3] || 'Not available in source data') + '</dd>' +
+    '<dt>Registered address</dt><dd>' + escapeHtml(c[4] || 'Not available in source data') + '</dd>' +
+    '<dt>Directors</dt><dd>Not available in source data</dd></dl>';
+  detail.style.display = 'block';
+  detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+});
+
+let timer;
+q.addEventListener('input', () => {
+  clearTimeout(timer);
+  timer = setTimeout(() => search(q.value), 60);  // instant feel, no request per keystroke
+});
+</script>
+</body>
+</html>
