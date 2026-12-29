@@ -50,7 +50,7 @@ node --test tests/search.test.cjs
 
 The suite executes the actual embedded app script using a minimal DOM and synthetic fixtures. It covers normalization, ranking, exact CIN, inactive-status regression, missing values, HTML escaping, empty results, keyboard focus and loading failures.
 
-The 13 test cases passed in a JavaScript harness during this review. They were not run in a real browser or against the full dataset; end-to-end mobile and latency checks remain unverified.
+The 13 test cases passed with `node --test tests/search.test.cjs` during this review (13 passed, 0 failed). They were not run in a real browser or against the full dataset; end-to-end mobile and latency checks remain unverified.
 
 ## AI review materials
 
