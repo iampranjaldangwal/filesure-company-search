@@ -36,12 +36,12 @@
 <body>
 <header><div class="wrap">
   <h1>Company Search</h1>
-  <p>Check an Indian company before you do business with it. Start typing a company name — results appear as you type.</p>
+  <p>Check an Indian company before you do business with it. Start typing a company name or enter its exact CIN. Results appear as you type.</p>
 </div></header>
 <main><div class="wrap">
-  <input id="q" type="search" placeholder="Try: Mahindra, Tata, Infosys, Reliance…" autocomplete="off" aria-label="Search company name">
-  <div id="meta">Loading company data…</div>
-  <section id="detail" aria-live="polite"></section>
+  <input id="q" type="search" disabled placeholder="Try: Mahindra, Tata, Infosys, or CIN…" autocomplete="off" aria-label="Search company name or CIN">
+  <div id="meta" role="status" aria-live="polite">Loading company data…</div>
+  <section id="detail" aria-live="polite" tabindex="-1"></section>
   <div id="results"></div>
 </div></main>
 <footer><div class="wrap">
@@ -52,6 +52,8 @@
 <script>
 let COMPANIES = [];   // [name, cin, status, incorporated, address]
 let INDEX = [];       // normalised names, same order
+let SQUASHED = [];    // precomputed compact names
+let CIN_INDEX = [];   // precomputed CINs
 const q = document.getElementById('q');
 const meta = document.getElementById('meta');
 const results = document.getElementById('results');
@@ -67,20 +69,27 @@ function norm(s) {
     .replace(/\s+/g, ' ').trim();
 }
 function squash(s) { return norm(s).replace(/ /g, ''); }
+function compactCIN(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
 
 fetch('data.json')
-  .then(r => r.json())
+  .then(r => { if (!r.ok) throw new Error('Data request failed'); return r.json(); })
   .then(data => {
-    COMPANIES = data;
+    if (!Array.isArray(data) || !data.length) throw new Error('Invalid data');
+    COMPANIES = data.filter(c => Array.isArray(c) && typeof c[0] === 'string' && c[0].trim());
+    if (!COMPANIES.length) throw new Error('No valid records');
     INDEX = COMPANIES.map(c => norm(c[0]));
+    SQUASHED = INDEX.map(name => name.replace(/ /g, ''));
+    CIN_INDEX = COMPANIES.map(c => compactCIN(c[1]));
+    q.disabled = false;
     meta.textContent = 'Search ' + COMPANIES.length.toLocaleString('en-IN') + ' real Indian companies.';
-    q.focus();
+    if (q.value) search(q.value);
   })
   .catch(() => { meta.textContent = 'Could not load company data. Please refresh.'; });
 
 function badge(status) {
-  const s = (status || '').toLowerCase();
-  if (s.includes('active')) return '<span class="badge active">Active</span>';
+  const s = String(status || '').trim().toLowerCase();
+  // Exact match: "Inactive" must never be rendered as "Active".
+  if (s === 'active') return '<span class="badge active">Active</span>';
   if (!s) return '<span class="badge unknown">Status unknown</span>';
   return '<span class="badge inactive">' + escapeHtml(status) + '</span>';
 }
@@ -90,7 +99,9 @@ function escapeHtml(s) {
 }
 
 function search(raw) {
+  if (!COMPANIES.length) return;
   const needle = norm(raw);
+  const cin = compactCIN(raw);
   detail.style.display = 'none';
   if (needle.length < 2) {
     results.innerHTML = '';
@@ -105,19 +116,20 @@ function search(raw) {
   for (let i = 0; i < INDEX.length; i++) {
     const name = INDEX[i];
     let score = -1;
-    if (name === needle) score = 0;
+    if (cin && CIN_INDEX[i] === cin) score = -2;
+    else if (name === needle) score = 0;
     else if (name.startsWith(needle)) score = 1;
     else if (name.includes(' ' + needle)) score = 2;
     else if (words.every(w => name.includes(w))) score = 3;
-    else if (name.replace(/ /g, '').includes(squashed)) score = 4;
-    if (score >= 0) scored.push([score, name.length, i]);
+    else if (SQUASHED[i].includes(squashed)) score = 4;
+    if (score !== -1) scored.push([score, name.length, i]);
   }
   scored.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 
   if (!scored.length) {
-    meta.textContent = '';
+    meta.textContent = 'No matches';
     results.innerHTML = '<div class="empty">No companies match “' + escapeHtml(raw) +
-      '”. Check the spelling, or try a shorter part of the name.</div>';
+      '”. Check spelling, the CIN, or try a shorter name. The company may not be in this snapshot.</div>';
     return;
   }
   const shown = scored.slice(0, 25);
@@ -137,6 +149,7 @@ results.addEventListener('click', e => {
   const btn = e.target.closest('[data-i]');
   if (!btn) return;
   const c = COMPANIES[Number(btn.dataset.i)];
+  if (!c) return;
   detail.innerHTML = '<h2>' + escapeHtml(c[0]) + badge(c[2]) + '</h2><dl>' +
     '<dt>CIN</dt><dd>' + escapeHtml(c[1] || 'Not available in source data') + '</dd>' +
     '<dt>Status</dt><dd>' + escapeHtml(c[2] || 'Not available in source data') + '</dd>' +
@@ -144,6 +157,7 @@ results.addEventListener('click', e => {
     '<dt>Registered address</dt><dd>' + escapeHtml(c[4] || 'Not available in source data') + '</dd>' +
     '<dt>Directors</dt><dd>Not available in source data</dd></dl>';
   detail.style.display = 'block';
+  detail.focus({ preventScroll: true });
   detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 });
 
