@@ -1,34 +1,57 @@
-# Company Search — Find any Indian company
+# Company Search — Indian company registry lookup
 
-A public web page to check an Indian company before doing business with it.
-Type part of a name and matching companies appear as you type; select one to
-see its CIN, status, incorporation date and registered address on the same page.
+> **Post-submission quality review (29 Dec 2026).** This branch contains additional AI-assisted quality improvements after the original submission. The originally submitted version remains on `main` at commit `dd905d983e8e4564a9a517cd9e225a67375b251d`.
 
-## How it works
+A lightweight, static application for checking Indian companies before doing business with them. Search by partial company name or exact CIN, then inspect the selected company's official registry fields.
 
-- **Data:** Ministry of Corporate Affairs company master data published via
-  data.gov.in under the Government Open Data Licence – India (snapshot Oct 2026).
-  A cleaned subset is bundled as `data.json` so search runs entirely in the
-  browser — no server, no API key, no per-keystroke network request, which is
-  how results stay under one second.
-- **Search:** names and queries are normalised the same way (`&` → `and`,
-  punctuation removed, `Private/Limited/Ltd` ignored), then ranked:
-  exact → starts-with → word-boundary → all-words → space-insensitive.
-  So "Mahindra & Mahindra", "Mahindra and Mahindra" and "mahindraandmahindra"
-  all find the same company.
-- **Messy data:** missing CIN/status/date/address fields render as
-  "Not available in source data" instead of crashing or being invented.
-  Directors are not present in this free dataset, so the page says so plainly.
-- **Mobile:** single column, fluid width, no sideways scrolling.
+## Run locally
 
-## Limitations (honest)
+Requires Python 3 to serve files locally (no packages or API keys).
 
-- The bundled dataset is a subset of the full ~32 lakh-company register,
-  chosen to keep the page fast on a phone. A very small/new company may be missing.
-- Data is a snapshot; status can change after Oct 2026. Confirm the exact CIN
-  before any transaction.
+```bash
+git clone https://github.com/iampranjaldangwal/filesure-company-search.git
+cd filesure-company-search
+git checkout post-submission-quality-review
+python -m http.server 8000
+```
 
-## Run / deploy
+Open http://localhost:8000. Avoid opening the HTML via `file://` because browsers may block the JSON fetch.
 
-Static files only: `index.html` + `data.json`. Host on GitHub Pages
-(Settings → Pages → deploy from `main` branch, root folder).
+## Architecture
+
+```mermaid
+flowchart LR
+  A[data.json snapshot] --> B[Load and validate rows]
+  B --> C[Precomputed name and CIN indexes]
+  D[Search box] --> E[Normalize query]
+  E --> F[Rank matches]
+  C --> F
+  F --> G[Top 25 results]
+  G --> H[Company details]
+```
+
+- Name search normalizes case, punctuation, ampersands, and common legal suffixes. Ranking favors exact names, prefixes, word boundaries, all-word matches, then compact substrings.
+- Exact CIN matching takes priority over name matches.
+- The browser fetches the bundled data once and searches locally. No account, backend service, or API key is required.
+- Missing fields are explicitly marked unavailable; malformed rows are skipped, fetch failures display a recoverable error, and registry text is escaped before rendering.
+- Responsive layout, keyboard-accessible result buttons, and live result status support mobile and assistive technology.
+
+## Data and limitations
+
+The original dataset is described as a cleaned subset of Ministry of Corporate Affairs company master data via data.gov.in (Government Open Data Licence – India; Oct 2026 snapshot). This branch preserves the existing data unchanged. It does not claim complete registry coverage or independent verification of the original extraction. Directors are absent in the dataset. Companies not in the subset may not appear, and status may change since the snapshot. Always verify critical details against official registry records and the exact CIN.
+
+## Tests
+
+Run with Node.js 18 or newer (no npm dependencies):
+
+```bash
+node --test tests/search.test.cjs
+```
+
+The suite executes the actual embedded app script using a minimal DOM and synthetic fixtures. It covers normalization, ranking, exact CIN, inactive-status regression, missing values, HTML escaping, empty results, keyboard focus and loading failures.
+
+The 13 test cases passed in a JavaScript harness during this review. They were not run in a real browser or against the full dataset; end-to-end mobile and latency checks remain unverified.
+
+## AI review materials
+
+[Engineering review playbook](docs/engineering-review-playbook.md) contains prospective prompts for future maintenance. It is not a historical chat export. Original development conversations, where available, belong in the `ai-chats/` folder on the submitted branch.
